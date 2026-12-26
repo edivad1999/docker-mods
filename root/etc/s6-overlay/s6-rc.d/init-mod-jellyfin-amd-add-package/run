@@ -13,9 +13,15 @@ fi
 # Drop the bundled copies when the distro has a libdrm at least as new, so
 # ffmpeg and Rusticl both use the system libdrm that matches Mesa.
 if compgen -G "/usr/lib/jellyfin-ffmpeg/lib/libdrm*.so*" >/dev/null && [ -f "/usr/lib/x86_64-linux-gnu/libdrm.so.2" ]; then
-    if dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libdrm2 2>/dev/null)" ge "2.4.131"; then
-        echo "**** Removing bundled libdrm from jellyfin-ffmpeg so it matches system Mesa/Rusticl ****"
+    # libdrm files are libdrm.so.2.<patch>.0, e.g. 2.4.134 is 2.134.0
+    BUNDLED_DRM=$(ls /usr/lib/jellyfin-ffmpeg/lib/libdrm.so.2.* 2>/dev/null | head -n 1)
+    BUNDLED_VER="2.4.$(basename "${BUNDLED_DRM}" | awk -F. '{print $4}')"
+    SYSTEM_VER="$(dpkg-query -W -f='${Version}' libdrm2 2>/dev/null)"
+    if [ -n "${SYSTEM_VER}" ] && dpkg --compare-versions "${SYSTEM_VER}" ge "${BUNDLED_VER}"; then
+        echo "**** Removing bundled libdrm ${BUNDLED_VER} from jellyfin-ffmpeg (system libdrm ${SYSTEM_VER}) ****"
         rm -f /usr/lib/jellyfin-ffmpeg/lib/libdrm*.so*
+    else
+        echo "**** Keeping bundled libdrm ${BUNDLED_VER}: system libdrm ${SYSTEM_VER:-missing} is not newer ****"
     fi
 fi
 
