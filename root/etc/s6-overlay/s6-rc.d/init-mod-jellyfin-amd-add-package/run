@@ -1,29 +1,25 @@
 #!/usr/bin/with-contenv bash
 
-AMDGPU_RELEASE=${AMDGPU_RELEASE:-5.4.1}
-
 # Determine if setup is needed
 if [ ! -f "/usr/bin/apt" ]; then
-    echo "**** Image is not Ubuntu, skipping opencl-intel install ****"
+    echo "**** Image is not Ubuntu, skipping jellyfin-amd setup ****"
     exit 0
 fi
 
-if [ ! -f "/etc/apt/sources.list.d/kisak-mesa.list" ]; then
-    echo "**** Adding kisak-mesa repo ****"
-    curl -fsSL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xF63F0F2B90935439" | gpg --dearmor | tee /usr/share/keyrings/kisak-mesa.gpg >/dev/null
-    source /etc/lsb-release
-    echo "deb [signed-by=/usr/share/keyrings/kisak-mesa.gpg] http://ppa.launchpad.net/kisak/kisak-mesa/ubuntu ${DISTRIB_CODENAME} main" > /etc/apt/sources.list.d/kisak-mesa.list
+# Rusticl (mesa-opencl-icd) talks to libdrm_amdgpu from the system Mesa.
+# jellyfin-ffmpeg bundles its own, older libdrm (2.4.131 on the current
+# image), which is loaded first and breaks Rusticl with
+# "amdgpu_query_sw_info(...) failed / ac_query_gpu_info failed".
+# Drop the bundled copies when the distro has a libdrm at least as new, so
+# ffmpeg and Rusticl both use the system libdrm that matches Mesa.
+if compgen -G "/usr/lib/jellyfin-ffmpeg/lib/libdrm*.so*" >/dev/null && [ -f "/usr/lib/x86_64-linux-gnu/libdrm.so.2" ]; then
+    if dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libdrm2 2>/dev/null)" ge "2.4.131"; then
+        echo "**** Removing bundled libdrm from jellyfin-ffmpeg so it matches system Mesa/Rusticl ****"
+        rm -f /usr/lib/jellyfin-ffmpeg/lib/libdrm*.so*
+    fi
 fi
 
-if [ ! -f "/etc/apt/sources.list.d/amdgpu-focal.list" ]; then
-    echo "**** Adding amdgpu repo ****"
-    curl -fsSL https://repo.radeon.com/rocm/rocm.gpg.key | gpg --dearmor | tee /usr/share/keyrings/rocm.gpg >/dev/null
-    echo "deb [arch=amd64 signed-by=/usr/share/keyrings/rocm.gpg] https://repo.radeon.com/rocm/apt/${AMDGPU_RELEASE} ubuntu main" > /etc/apt/sources.list.d/amdgpu-focal.list
-fi
-
-
-pkgs='mesa-vdpau-drivers mesa-va-drivers mesa-vdpau-drivers libdrm-radeon1 rocm-opencl-runtime'
-
+pkgs='mesa-opencl-icd'
 install=false
 for pkg in $pkgs; do
     status="$(dpkg-query -W --showformat='${db:Status-Status}' "$pkg" 2>&1)"
@@ -33,8 +29,8 @@ for pkg in $pkgs; do
     fi
 done
 
-if "$install"; then
-    echo "**** Adding mesa and rocm-opencl-runtime to package install list ****"
+if [ "$install" = true ]; then
+    echo "**** Adding mesa-opencl-icd to package install list ****"
     echo "$pkgs" >> /mod-repo-packages-to-install.list
 fi
 
